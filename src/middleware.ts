@@ -2,7 +2,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 
-import { getAuthInfoFromCookie } from '@/lib/auth';
+import { getAuthInfoFromCookie, isPasswordRequired } from '@/lib/auth';
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -14,10 +14,35 @@ export async function middleware(request: NextRequest) {
 
   const storageType = process.env.NEXT_PUBLIC_STORAGE_TYPE || 'localstorage';
 
-  if (!process.env.PASSWORD) {
-    // 如果没有设置密码，重定向到警告页面
-    const warningUrl = new URL('/warning', request.url);
-    return NextResponse.redirect(warningUrl);
+  // 未配置密码时直接放行，不再跳转到警告页
+  if (!isPasswordRequired()) {
+    if (pathname === '/login' || pathname.startsWith('/login/')) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+
+    const response = NextResponse.next();
+    if (!request.cookies.get('auth')) {
+      const guestAuth = {
+        username: process.env.USERNAME || 'admin',
+        role: 'owner',
+        timestamp: Date.now(),
+      };
+      response.cookies.set(
+        'auth',
+        encodeURIComponent(JSON.stringify(guestAuth)),
+        {
+          path: '/',
+          sameSite: 'lax',
+          httpOnly: false,
+        }
+      );
+    }
+    return response;
+  }
+
+  // 已配置密码时，登录页本身不需要再校验
+  if (pathname === '/login' || pathname.startsWith('/login/')) {
+    return NextResponse.next();
   }
 
   // 从cookie获取认证信息
@@ -133,6 +158,6 @@ function shouldSkipAuth(pathname: string): boolean {
 // 配置middleware匹配规则
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|login|warning|api/login|api/register|api/logout|api/cron|api/server-config).*)',
+    '/((?!_next/static|_next/image|favicon.ico|warning|api/login|api/register|api/logout|api/cron|api/server-config).*)',
   ],
 };
