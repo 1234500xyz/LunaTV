@@ -1,25 +1,49 @@
 import { NextRequest } from 'next/server';
 
-// 从cookie获取认证信息 (服务端使用)
-export function getAuthInfoFromCookie(request: NextRequest): {
+export type AuthInfo = {
   password?: string;
   username?: string;
   signature?: string;
   timestamp?: number;
-} | null {
-  const authCookie = request.cookies.get('auth');
+  role?: 'owner' | 'admin' | 'user';
+};
 
-  if (!authCookie) {
-    return null;
-  }
+// PASSWORD 未设置或为空白时，站点允许免密访问
+export function isPasswordRequired(): boolean {
+  return Boolean(process.env.PASSWORD && process.env.PASSWORD.trim());
+}
 
+export function getOpenAccessAuthInfo(
+  existing?: AuthInfo | null
+): AuthInfo {
+  return {
+    ...(existing || {}),
+    username: existing?.username || process.env.USERNAME || 'admin',
+    role: existing?.role || 'owner',
+  };
+}
+
+function parseAuthCookieValue(value: string): AuthInfo | null {
   try {
-    const decoded = decodeURIComponent(authCookie.value);
-    const authData = JSON.parse(decoded);
-    return authData;
+    const decoded = decodeURIComponent(value);
+    return JSON.parse(decoded);
   } catch (error) {
     return null;
   }
+}
+
+// 从cookie获取认证信息 (服务端使用)
+export function getAuthInfoFromCookie(request: NextRequest): AuthInfo | null {
+  const authCookie = request.cookies.get('auth');
+  const authData = authCookie
+    ? parseAuthCookieValue(authCookie.value)
+    : null;
+
+  if (!isPasswordRequired()) {
+    return getOpenAccessAuthInfo(authData);
+  }
+
+  return authData;
 }
 
 // 从cookie获取认证信息 (客户端使用)
