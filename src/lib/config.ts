@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 
 import { AdminConfig } from './admin.types';
+import { DEFAULT_CONFIG, DEFAULT_CONFIG_FILE } from './default-config';
 
 export interface ApiSite {
   key: string;
@@ -188,6 +189,30 @@ export function refineConfig(adminConfig: AdminConfig): AdminConfig {
   return adminConfig;
 }
 
+
+function ensureDefaultSources(adminConfig: AdminConfig): AdminConfig {
+  if (!adminConfig.SourceConfig) {
+    adminConfig.SourceConfig = [];
+  }
+  const existingKeys = new Set(adminConfig.SourceConfig.map((source) => source.key));
+  Object.entries(DEFAULT_CONFIG.api_site).forEach(([key, site]) => {
+    if (!existingKeys.has(key)) {
+      adminConfig.SourceConfig.push({
+        key,
+        name: site.name,
+        api: site.api,
+        detail: site.detail,
+        from: 'config',
+        disabled: false,
+      });
+    }
+  });
+  if (!adminConfig.ConfigFile) {
+    adminConfig.ConfigFile = DEFAULT_CONFIG_FILE;
+  }
+  return adminConfig;
+}
+
 async function getInitConfig(configFile: string, subConfig: {
   URL: string;
   AutoUpdate: boolean;
@@ -197,14 +222,15 @@ async function getInitConfig(configFile: string, subConfig: {
     AutoUpdate: false,
     LastCheck: "",
   }): Promise<AdminConfig> {
+  const resolvedConfigFile = configFile && configFile.trim() ? configFile : DEFAULT_CONFIG_FILE;
   let cfgFile: ConfigFileStruct;
   try {
-    cfgFile = JSON.parse(configFile) as ConfigFileStruct;
+    cfgFile = JSON.parse(resolvedConfigFile) as ConfigFileStruct;
   } catch (e) {
     cfgFile = {} as ConfigFileStruct;
   }
   const adminConfig: AdminConfig = {
-    ConfigFile: configFile,
+    ConfigFile: resolvedConfigFile,
     ConfigSubscribtion: subConfig,
     SiteConfig: {
       SiteName: process.env.NEXT_PUBLIC_SITE_NAME || 'MoonTV',
@@ -346,6 +372,7 @@ export async function getConfig(): Promise<AdminConfig> {
 }
 
 export function configSelfCheck(adminConfig: AdminConfig): AdminConfig {
+  adminConfig = ensureDefaultSources(adminConfig);
   // 确保必要的属性存在和初始化
   if (!adminConfig.UserConfig) {
     adminConfig.UserConfig = { Users: [] };
