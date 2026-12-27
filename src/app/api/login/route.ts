@@ -70,12 +70,14 @@ async function generateAuthCookie(
     authData.password = password;
   }
 
-  if (username && process.env.PASSWORD) {
+  if (username) {
     authData.username = username;
-    // 使用密码作为密钥对用户名进行签名
-    const signature = await generateSignature(username, process.env.PASSWORD);
-    authData.signature = signature;
     authData.timestamp = Date.now(); // 添加时间戳防重放攻击
+    // 使用密码作为密钥对用户名进行签名
+    if (process.env.PASSWORD) {
+      const signature = await generateSignature(username, process.env.PASSWORD);
+      authData.signature = signature;
+    }
   }
 
   return encodeURIComponent(JSON.stringify(authData));
@@ -84,6 +86,29 @@ async function generateAuthCookie(
 export async function POST(req: NextRequest) {
   const useSecureCookie = isHttpsRequest(req);
   try {
+    // 未配置 PASSWORD 时直接放行，允许免密登录
+    if (!process.env.PASSWORD || !process.env.PASSWORD.trim()) {
+      const response = NextResponse.json({ ok: true });
+      const cookieValue = await generateAuthCookie(
+        process.env.USERNAME || 'admin',
+        undefined,
+        'owner',
+        false
+      );
+      const expires = new Date();
+      expires.setDate(expires.getDate() + 7);
+
+      response.cookies.set('auth', cookieValue, {
+        path: '/',
+        expires,
+        sameSite: 'lax',
+        httpOnly: false,
+        secure: useSecureCookie,
+      });
+
+      return response;
+    }
+
     // 本地 / localStorage 模式——仅校验固定密码
     if (STORAGE_TYPE === 'localstorage') {
       const envPassword = process.env.PASSWORD;
